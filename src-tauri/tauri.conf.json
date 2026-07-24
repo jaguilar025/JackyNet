@@ -44,7 +44,9 @@
         "depends": ["nethogs", "vnstat", "policykit-1", "libayatana-appindicator3-1"],
         "files": {
           "/usr/share/tauri-x25/scripts/install-polkit-rule.sh": "../scripts/install-polkit-rule.sh"
-        }
+        },
+        "postInstallScript": "../scripts/deb-postinst.sh",
+        "preRemoveScript": "../scripts/deb-prerm.sh"
       },
       "appimage": {
         "bundleMediaFramework": false

@@ -73,23 +73,23 @@ Con esta opción debes instalar las dependencias del sistema a mano:
 sudo apt install nethogs vnstat policykit-1 libayatana-appindicator3-1
 ```
 
-## Configuración post-instalación: permisos de nethogs
+## Permisos de nethogs y vnstat
 
-`nethogs` necesita privilegios de root para mapear conexiones de procesos de otros usuarios (por ejemplo daemons del sistema como `nordvpnd`). Tauri x25 lo lanza mediante `pkexec`, que por defecto pide contraseña en cada arranque.
+`nethogs` necesita privilegios de root para mapear conexiones de procesos de otros usuarios (por ejemplo daemons del sistema como `nordvpnd`). Además, cuando conectas una interfaz nueva (por ejemplo USB tethering de un teléfono), Tauri x25 la registra automáticamente en la base de datos de `vnstat` para que aparezca en la vista histórica — y esa base de datos es propiedad del usuario `vnstat`, así que escribirla también requiere privilegios. Ambas cosas se ejecutan mediante `pkexec`.
 
-Para que **no pida contraseña**, ejecuta una sola vez:
+**Si instalaste el `.deb`, no tienes que hacer nada.** El paquete instala automáticamente (en su `postinst`, que corre como root durante la instalación) una regla polkit en `/etc/polkit-1/rules.d/50-tauri-x25-nethogs.rules`. Esa regla permite a cualquier usuario con sesión local activa lanzar `nethogs`, `kill` y `vnstat` vía pkexec **sin pedir contraseña**. Se reinstala en cada actualización y se elimina al desinstalar. La app nunca vuelve a pedir contraseña al abrir.
+
+> **Nota sobre interfaces nuevas:** al abrir la app o pulsar *Refresh*, Tauri x25 detecta las interfaces físicas activas (incluyendo USB tethering, que reporta `operstate: unknown`) y registra en vnstat las que aún no estén en su base de datos. Los datos históricos se acumulan desde el momento del registro; no son retroactivos.
+
+### Solo si usas la AppImage o compilaste a mano
+
+La AppImage no tiene paso de instalación con privilegios, así que ahí sí debes ejecutar el script una vez:
 
 ```bash
-# Si instalaste el .deb:
-sudo /usr/share/tauri-x25/scripts/install-polkit-rule.sh
-
-# Si compilaste desde código:
 sudo ./scripts/install-polkit-rule.sh
 ```
 
-El script crea una regla en `/etc/polkit-1/rules.d/50-tauri-x25-nethogs.rules` que permite a tu usuario lanzar `nethogs` vía pkexec sin prompt. Sobrevive a reinicios y actualizaciones.
-
-Para revertir:
+Para revertir la regla en cualquier caso:
 
 ```bash
 sudo rm /etc/polkit-1/rules.d/50-tauri-x25-nethogs.rules

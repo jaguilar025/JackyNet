@@ -43,20 +43,36 @@ if [[ -z "$KILL_BIN" ]]; then
   KILL_BIN="/usr/bin/kill"
 fi
 
+VNSTAT_BIN="$(command -v vnstat || true)"
+if [[ -z "$VNSTAT_BIN" ]]; then
+  echo "warning: vnstat not found in PATH — historical auto-registration of" >&2
+  echo "         new interfaces will prompt for a password. Install it with:" >&2
+  echo "         sudo apt install vnstat" >&2
+fi
+
 echo "Installing polkit rule:"
 echo "  user:    $TARGET_USER"
 echo "  nethogs: $NETHOGS_BIN"
 echo "  kill:    $KILL_BIN"
+echo "  vnstat:  ${VNSTAT_BIN:-<not found>}"
 echo "  rule:    $RULE_PATH"
 
+# Build the program allowlist condition, including vnstat only if present.
+PROGRAM_CHECK="program == \"$NETHOGS_BIN\" || program == \"$KILL_BIN\""
+if [[ -n "$VNSTAT_BIN" ]]; then
+  PROGRAM_CHECK="$PROGRAM_CHECK || program == \"$VNSTAT_BIN\""
+fi
+
 cat > "$RULE_PATH" <<EOF
-// Tauri x25 — allow $TARGET_USER to run nethogs and kill via pkexec without
-// password. Installed by install-polkit-rule.sh. Remove to revert.
+// Tauri x25 — allow $TARGET_USER to run nethogs, kill and vnstat via pkexec
+// without password. vnstat is used to auto-register newly connected
+// interfaces (e.g. USB tethering) into the historical database.
+// Installed by install-polkit-rule.sh. Remove to revert.
 polkit.addRule(function(action, subject) {
     if (action.id != "org.freedesktop.policykit.exec") return;
     if (subject.user != "$TARGET_USER") return;
     var program = action.lookup("program");
-    if (program == "$NETHOGS_BIN" || program == "$KILL_BIN") {
+    if ($PROGRAM_CHECK) {
         return polkit.Result.YES;
     }
 });

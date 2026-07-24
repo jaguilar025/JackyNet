@@ -145,7 +145,10 @@ pub fn read_all() -> Vec<IfaceSnapshot> {
         let rx_bytes = read_u64(path.join("statistics/rx_bytes")).unwrap_or(0);
         let tx_bytes = read_u64(path.join("statistics/tx_bytes")).unwrap_or(0);
 
-        let is_up = operstate.as_deref() == Some("up") && carrier == 1;
+        // Some devices — notably USB tethering / RNDIS gadgets — report their
+        // operstate as "unknown" even while linked and passing traffic. Trust
+        // carrier in that case; only treat an explicit "down" as offline.
+        let is_up = carrier == 1 && operstate.as_deref() != Some("down");
         let is_virtual = is_virtual_iface(&name);
 
         out.push(IfaceSnapshot { name, is_up, is_virtual, rx_bytes, tx_bytes });

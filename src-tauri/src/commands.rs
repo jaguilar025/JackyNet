@@ -103,6 +103,13 @@ pub async fn start_nethogs_stream(app: AppHandle, state: State<'_, Arc<NethogsSt
 
 #[tauri::command]
 pub async fn get_vnstat() -> Result<Vec<InterfaceUsage>, String> {
+    // Auto-register any active physical interface vnstat isn't tracking yet
+    // (e.g. a just-connected USB-tethered phone) so it appears in the
+    // historical view without the user running a terminal command.
+    let added = vnstat::ensure_monitored().await;
+    if !added.is_empty() {
+        eprintln!("vnstat: registered new interfaces {added:?}");
+    }
     vnstat::fetch().await.map_err(|e| e.to_string())
 }
 

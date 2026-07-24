@@ -1,6 +1,9 @@
 use anyhow::{Context, Result};
 use serde::Serialize;
+use std::process::Stdio;
 use tokio::process::Command;
+
+use crate::iface_stats;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UsageEntry {
@@ -16,6 +19,76 @@ pub struct InterfaceUsage {
     pub total_tx: u64,
     pub daily: Vec<UsageEntry>,
     pub monthly: Vec<UsageEntry>,
+}
+
+/// Interfaces vnstat won't monitor even if they carry traffic. `AlwaysAddNew`
+/// is off by default in vnstat.conf, so USB tethering / RNDIS gadgets — which
+/// appear under fresh MAC-derived names like `enx<mac>` every time a new
+/// phone or cable is plugged in — never get a database entry on their own.
+/// We register them ourselves so they show up in the historical view.
+///
+/// Returns the names that were newly added (empty if nothing to do).
+pub async fn ensure_monitored() -> Vec<String> {
+    // Physical, linked interfaces worth tracking. `read_all` already flags
+    // virtual devices (lo, docker, veth, …); we skip those and anything
+    // without a carrier so we don't register cold/unplugged NICs.
+    let active: Vec<String> = iface_stats::read_all()
+        .into_iter()
+        .filter(|s| !s.is_virtual && s.is_up)
+        .map(|s| s.name)
+        .collect();
+    if active.is_empty() {
+        return Vec::new();
+    }
+
+    let in_db = db_interfaces().await;
+    let missing: Vec<String> = active
+        .into_iter()
+        .filter(|name| !in_db.contains(name))
+        .collect();
+
+    let mut added = Vec::new();
+    for name in missing {
+        if add_interface(&name).await {
+            added.push(name);
+        }
+    }
+    added
+}
+
+/// Names currently present in the vnstat database.
+/// `vnstat --dbiflist` prints `Interfaces in database: a b c`.
+async fn db_interfaces() -> Vec<String> {
+    let Ok(out) = Command::new("vnstat").arg("--dbiflist").output().await else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.split(|c: char| c == ':' || c.is_whitespace())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        // Drop the leading words of the "Interfaces in database:" label.
+        .filter(|s| !matches!(*s, "Interfaces" | "in" | "database"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Register one interface with vnstat. The database is owned by the `vnstat`
+/// user, so writing it needs privilege — we go through `pkexec`, the same
+/// path nethogs uses. If the polkit rule (install-polkit-rule.sh) covers
+/// vnstat this is silent; otherwise the user gets one auth prompt per new
+/// device, which only happens the first time each device is seen.
+async fn add_interface(name: &str) -> bool {
+    let status = Command::new("pkexec")
+        .args(["vnstat", "--add", "-i", name])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await;
+    matches!(status, Ok(s) if s.success())
 }
 
 /// Query vnstat JSON output and parse into structured data.
